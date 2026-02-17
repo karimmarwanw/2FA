@@ -6,6 +6,7 @@ from email.message import EmailMessage
 from user import create_user, find_user_by_username
 import random
 import re
+from datetime import datetime, timedelta
 
 load_dotenv()
 
@@ -23,72 +24,21 @@ def is_strong_password(password):
         return False
     return True
 
-def signup():
-    print("\n" + "="*40)
-    print("           Sign Up")
-    print("="*40)
-    username = input('Enter your username: ')
-    while True:
-        password = input('Enter your password: ')
-        if is_strong_password(password):
-            break
-        else:
-            print("Password must be at least 8 characters long, contain at least one uppercase letter, one lowercase letter, one digit, and one special character. Please try again.")
-    hashed_password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
-    hashed_password_str = hashed_password.decode('utf-8')
-    email = input('Enter your email: ')
+def generate_otp():
+    return f"{random.randint(100000, 999999)}"
 
-    otp = f"{random.randint(100000, 999999)}"
+def hash_otp(otp):
+    return bcrypt.hashpw(otp.encode(), bcrypt.gensalt()).decode()
 
-    send_otp_email(email, otp)
-    otp_attempts = 3
-    while otp_attempts > 0:
-        check_otp = input('Enter the OTP sent to your email: ')
-        if check_otp == otp:
-            create_user(username, hashed_password_str, email)
-            print("Account created successfully\n")
-            return
-        else:
-            otp_attempts -= 1
-            if otp_attempts > 0:
-                print(f"Wrong OTP. You have {otp_attempts} attempts left.")
-            else:
-                print("Wrong OTP. No attempts left. Signup failed.\n")
+def verify_otp(plain_otp, hashed_otp, expires_at):
+    if datetime.utcnow() > expires_at:
+        return False, "expired"
 
-def login():
-    print("\n" + "="*40)
-    print("            Log In")
-    print("="*40)
-    username = input('Enter your username: ')
-    user = find_user_by_username(username)
-    if user:
-        password_attempts = 3
-        while password_attempts > 0:
-            password = input('Enter your password: ')
-            if bcrypt.checkpw(password.encode('utf-8'), user['password'].encode('utf-8')):
-                otp = f"{random.randint(100000, 999999)}"
-                send_otp_email(user['email'], otp)
-                otp_attempts = 3
-                while otp_attempts > 0:
-                    check_otp = input('Enter the OTP sent to your email: ')
-                    if check_otp == otp:
-                        print("Login successful\n")
-                        return
-                    else:
-                        otp_attempts -= 1
-                        if otp_attempts > 0:
-                            print(f"Wrong OTP. You have {otp_attempts} attempts left.")
-                        else:
-                            print("Wrong OTP. No attempts left. Login failed.\n")
-                return
-            else:
-                password_attempts -= 1
-                if password_attempts > 0:
-                    print(f"Invalid credentials. You have {password_attempts} attempts left.")
-                else:
-                    print("Invalid credentials. No attempts left. Login failed.\n")
-    else:
-        print("Username not found\n")
+    if not bcrypt.checkpw(plain_otp.encode(), hashed_otp.encode()):
+        return False, "invalid"
+
+    return True, "ok"
+
 
 def send_otp_email(to_email, otp):
     sender_email = os.getenv("SENDER_EMAIL")
@@ -98,13 +48,107 @@ def send_otp_email(to_email, otp):
     msg['Subject'] = "Your OTP Code"
     msg['From'] = sender_email
     msg['To'] = to_email
-    msg.set_content(f"Your OTP code is: {otp}")
+    msg.set_content(f"Your OTP code is: {otp}\n\nThis code expires in 3 minutes.")
 
     with smtplib.SMTP_SSL('smtp.gmail.com', 465) as smtp:
         smtp.login(sender_email, sender_password)
         smtp.send_message(msg)
 
     print(f"OTP sent to {to_email}")
+
+
+def signup():
+    print("\n" + "="*40)
+    print("           Sign Up")
+    print("="*40)
+
+    username = input('Enter your username: ')
+    email = input('Enter your email: ')
+
+    while True:
+        password = input('Enter your password: ')
+        if is_strong_password(password):
+            break
+        print("Password must be at least 8 characters long and include upper, lower, digit, and special char.")
+
+    hashed_password = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+    otp = generate_otp()
+    otp_hash = hash_otp(otp)
+    otp_expires_at = datetime.utcnow() + timedelta(minutes=3)
+
+    send_otp_email(email, otp)
+
+    otp_attempts = 3
+    while otp_attempts > 0:
+        check_otp = input('Enter the OTP sent to your email: ')
+        valid, reason = verify_otp(check_otp, otp_hash, otp_expires_at)
+
+        if valid:
+            create_user(username, hashed_password, email)
+            print("Account created successfully\n")
+            return
+
+        if reason == "expired":
+            print("OTP expired. Signup failed.\n")
+            return
+
+        otp_attempts -= 1
+        if otp_attempts > 0:
+            print(f"Wrong OTP. {otp_attempts} attempts left.")
+        else:
+            print("Wrong OTP. Signup failed.\n")
+
+
+def login():
+    print("\n" + "="*40)
+    print("            Log In")
+    print("="*40)
+
+    username = input('Enter your username: ')
+    user = find_user_by_username(username)
+
+    if not user:
+        print("Invalid credentials\n")
+        return
+
+    password_attempts = 3
+    while password_attempts > 0:
+        password = input('Enter your password: ')
+
+        if bcrypt.checkpw(password.encode(), user['password'].encode()):
+            otp = generate_otp()
+            otp_hash = hash_otp(otp)
+            otp_expires_at = datetime.utcnow() + timedelta(minutes=3)
+
+            send_otp_email(user['email'], otp)
+
+            otp_attempts = 3
+            while otp_attempts > 0:
+                check_otp = input('Enter the OTP sent to your email: ')
+                valid, reason = verify_otp(check_otp, otp_hash, otp_expires_at)
+
+                if valid:
+                    print("Login successful\n")
+                    return
+
+                if reason == "expired":
+                    print("OTP expired. Login failed.\n")
+                    return
+
+                otp_attempts -= 1
+                if otp_attempts > 0:
+                    print(f"Wrong OTP. {otp_attempts} attempts left.")
+                else:
+                    print("Wrong OTP. Login failed.\n")
+            return
+
+        password_attempts -= 1
+        if password_attempts > 0:
+            print(f"Invalid credentials. {password_attempts} attempts left.")
+        else:
+            print("Invalid credentials. Login failed.\n")
+
 
 def main():
     while True:
@@ -115,6 +159,7 @@ def main():
         print("2. Log In")
         print("3. Exit")
         print("="*40)
+
         choice = input("Choose an option: ")
 
         if choice == '1':
