@@ -115,15 +115,20 @@ def login():
     print("="*40)
 
     username = input('Enter your username: ')
-    user = find_user_by_username(username)
-
-    if not user:
-        print("Invalid credentials\n")
-        return
 
     password_attempts = 3
     while password_attempts > 0:
         password = input('Enter your password: ')
+
+        user = find_user_by_username(username)
+
+        if not user:
+            password_attempts -= 1
+            if password_attempts > 0:
+                print(f"Invalid credentials. {password_attempts} attempts left.")
+            else:
+                print("Invalid credentials. Login failed.\n")
+            continue
 
         if bcrypt.checkpw(password.encode(), user['password'].encode()):
             otp = generate_otp()
