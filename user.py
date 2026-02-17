@@ -23,11 +23,12 @@ class User:
             "email": self.email,
         }
 
-
 def create_user(username: str, password: Union[str, bytes], email: str):
     user = User(username=username, password=password, email=email)
     return users.insert_one(user.to_dict())
 
-
 def find_user_by_username(username: str) -> Optional[dict]:
     return users.find_one({"username": username})
+
+def find_user_by_email(email: str) -> Optional[dict]:
+    return users.find_one({"email": email})

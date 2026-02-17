@@ -3,7 +3,7 @@ import bcrypt
 from dotenv import load_dotenv
 import smtplib
 from email.message import EmailMessage
-from user import create_user, find_user_by_username
+from user import create_user, find_user_by_username, find_user_by_email
 import random
 import re
 from datetime import datetime, timedelta
@@ -62,8 +62,17 @@ def signup():
     print("           Sign Up")
     print("="*40)
 
-    username = input('Enter your username: ')
-    email = input('Enter your email: ')
+    while True:
+        username = input('Enter your username: ')
+        if not find_user_by_username(username):
+            break
+        print("Username already exists, please try again\n")
+
+    while True:
+        email = input('Enter your email: ')
+        if not find_user_by_email(email):
+            break
+        print("Email already exists, please try again\n")
 
     while True:
         password = input('Enter your password: ')
