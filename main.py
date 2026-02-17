@@ -6,7 +6,8 @@ from email.message import EmailMessage
 from user import create_user, find_user_by_username, find_user_by_email
 import random
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from email_validator import validate_email, EmailNotValidError
 
 load_dotenv()
 
@@ -24,14 +25,26 @@ def is_strong_password(password):
         return False
     return True
 
+
+def is_valid_email(email):
+    try:
+        email_info = validate_email(email, check_deliverability=True)
+        return email_info.normalized
+    except EmailNotValidError as e:
+        print(f"Invalid email: {str(e)}")
+        return None
+
+
 def generate_otp():
     return f"{random.randint(100000, 999999)}"
+
 
 def hash_otp(otp):
     return bcrypt.hashpw(otp.encode(), bcrypt.gensalt()).decode()
 
+
 def verify_otp(plain_otp, hashed_otp, expires_at):
-    if datetime.utcnow() > expires_at:
+    if datetime.now(timezone.utc) > expires_at:
         return False, "expired"
 
     if not bcrypt.checkpw(plain_otp.encode(), hashed_otp.encode()):
@@ -58,9 +71,9 @@ def send_otp_email(to_email, otp):
 
 
 def signup():
-    print("\n" + "="*40)
+    print("\n" + "=" * 40)
     print("           Sign Up")
-    print("="*40)
+    print("=" * 40)
 
     while True:
         username = input('Enter your username: ')
@@ -69,10 +82,17 @@ def signup():
         print("Username already exists, please try again\n")
 
     while True:
-        email = input('Enter your email: ')
-        if not find_user_by_email(email):
-            break
-        print("Email already exists, please try again\n")
+        email_input = input('Enter your email: ')
+        validated_email = is_valid_email(email_input)
+
+        if validated_email:
+            if not find_user_by_email(validated_email):
+                email = validated_email
+                break
+            else:
+                print("Email already exists, please try again\n")
+        else:
+            print("Please enter a valid email address.\n")
 
     while True:
         password = input('Enter your password: ')
@@ -84,7 +104,7 @@ def signup():
 
     otp = generate_otp()
     otp_hash = hash_otp(otp)
-    otp_expires_at = datetime.utcnow() + timedelta(minutes=3)
+    otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=3)
 
     send_otp_email(email, otp)
 
@@ -110,9 +130,9 @@ def signup():
 
 
 def login():
-    print("\n" + "="*40)
+    print("\n" + "=" * 40)
     print("            Log In")
-    print("="*40)
+    print("=" * 40)
 
     username = input('Enter your username: ')
 
@@ -133,7 +153,7 @@ def login():
         if bcrypt.checkpw(password.encode(), user['password'].encode()):
             otp = generate_otp()
             otp_hash = hash_otp(otp)
-            otp_expires_at = datetime.utcnow() + timedelta(minutes=3)
+            otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=3)
 
             send_otp_email(user['email'], otp)
 
@@ -166,13 +186,13 @@ def login():
 
 def main():
     while True:
-        print("\n" + "="*40)
+        print("\n" + "=" * 40)
         print("         Welcome to Auth System")
-        print("="*40)
+        print("=" * 40)
         print("1. Sign Up")
         print("2. Log In")
         print("3. Exit")
-        print("="*40)
+        print("=" * 40)
 
         choice = input("Choose an option: ")
 
@@ -185,6 +205,7 @@ def main():
             break
         else:
             print("Invalid option, please try again.\n")
+
 
 if __name__ == "__main__":
     main()
